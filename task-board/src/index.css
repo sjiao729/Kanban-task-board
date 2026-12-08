@@ -1,0 +1,11 @@
+.board
+{
+  display: flex;
+  gap: 16px;
+}
+
+.column
+{
+  flex: 1;
+  min-height: 200px;
+}
