@@ -41,18 +41,17 @@ function App()
   }, []);
 
   // Create task with random ID and To Do status
-  const addTask = async (title) =>
+  const addTask = async (fields) =>
   {
-    setError( null );
-    try
-    {
-      const created = await createTask( title );
-      setTasks( (prev) => [...prev, created] );
-    }
-    catch (err)
-    {
-      setError( `Could not add task: ${err.message}` );
-    }
+    setError(null);
+  try {
+    const created = await createTask(fields);
+    setTasks((prev) => [...prev, created]);
+    return true;
+  } catch (err) {
+    setError(`Could not add task: ${err.message}`);
+    return false;
+  }
 
   };
 

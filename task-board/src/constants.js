@@ -5,3 +5,9 @@ export const COLUMNS =
     { id: 'in_review', title: "In Review" },
     { id: 'done', title: "Done" },
 ];
+
+export const PRIORITIES = [
+  { id: 'low', label: 'Low' },
+  { id: 'normal', label: 'Normal' },
+  { id: 'high', label: 'High' },
+];

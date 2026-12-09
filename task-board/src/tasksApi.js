@@ -10,15 +10,20 @@ export async function fetchTasks()
     return data;
 }
 
-export async function createTask( title )
+export async function createTask({ title, description, priority, dueDate })
 {
-    const { data, error } = await supabase 
-        .from( 'tasks' )
-        .insert({title})
-        .select()
-        .single();
-    if( error ) throw error;
-    return data;
+    const { data, error } = await supabase
+    .from('tasks')
+    .insert({
+      title,
+      description: description || null,
+      priority,
+      due_date: dueDate || null,
+    })
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
 }
 
 export async function updateTaskStatus( id, status )
