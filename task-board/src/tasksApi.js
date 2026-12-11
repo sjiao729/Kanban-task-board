@@ -1,8 +1,23 @@
 import { request } from './apiClient';
 
-export function fetchTasks()
+export function fetchTasks({ search = '', priority = '', assignee = '' } = {})
 {
-    return request('/api/tasks');
+    const params = new URLSearchParams();
+    if (search.trim())
+    {
+        params.set('search', search.trim());
+    }
+    if (priority)
+    {
+        params.set('priority', priority);
+    }
+    if (assignee)
+    {
+        params.set('assignee', assignee);
+    }
+
+    const query = params.toString();
+    return request(query ? `/api/tasks?${query}` : '/api/tasks');
 }
 
 export function createTask({

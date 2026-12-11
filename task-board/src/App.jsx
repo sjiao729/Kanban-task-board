@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import Board from './components/Board';
+import FilterBar from './components/FilterBar';
 import NewTaskForm from './components/NewTaskForm';
 import TeamPanel from './components/TeamPanel';
 import { ensureGuestSession } from './guestSession';
+import { useDebouncedValue } from './hooks/useDebouncedValue';
 import {
     fetchTasks,
     createTask,
@@ -11,30 +13,39 @@ import {
 } from './tasksApi';
 import { fetchMembers, createMember, deleteMember } from './membersApi';
 
+const EMPTY_FILTERS = { search: '', priority: '', assignee: '' };
+
 function App()
 {
     const [tasks, setTasks] = useState([]);
     const [members, setMembers] = useState([]);
-    const [loading, setLoading] = useState(true);
+    const [filters, setFilters] = useState(EMPTY_FILTERS);
+    const [membersReady, setMembersReady] = useState(false);
+    const [tasksReady, setTasksReady] = useState(false);
+    const [refreshing, setRefreshing] = useState(false);
+    const [refreshKey, setRefreshKey] = useState(0);
     const [error, setError] = useState(null);
+
+    const debouncedSearch = useDebouncedValue(filters.search, 300);
+    const hasActiveFilters =
+        filters.search.trim() !== '' ||
+        filters.priority !== '' ||
+        filters.assignee !== '';
+    const loading = !membersReady || !tasksReady;
 
     useEffect(() =>
     {
         let cancelled = false;
 
-        async function load()
+        async function loadMembers()
         {
             try
             {
                 await ensureGuestSession();
-                const [taskData, memberData] = await Promise.all([
-                    fetchTasks(),
-                    fetchMembers(),
-                ]);
+                const data = await fetchMembers();
                 if (!cancelled)
                 {
-                    setTasks(taskData);
-                    setMembers(memberData);
+                    setMembers(data);
                 }
             }
             catch (err)
@@ -48,17 +59,76 @@ function App()
             {
                 if (!cancelled)
                 {
-                    setLoading(false);
+                    setMembersReady(true);
                 }
             }
         }
 
-        load();
+        loadMembers();
         return () =>
         {
             cancelled = true;
         };
     }, []);
+
+    useEffect(() =>
+    {
+        let cancelled = false;
+
+        async function loadTasks()
+        {
+            setRefreshing(true);
+            try
+            {
+                await ensureGuestSession();
+                const data = await fetchTasks({
+                    search: debouncedSearch,
+                    priority: filters.priority,
+                    assignee: filters.assignee,
+                });
+                if (!cancelled)
+                {
+                    setTasks(data);
+                }
+            }
+            catch (err)
+            {
+                if (!cancelled)
+                {
+                    setError(err.message);
+                }
+            }
+            finally
+            {
+                if (!cancelled)
+                {
+                    setRefreshing(false);
+                    setTasksReady(true);
+                }
+            }
+        }
+
+        loadTasks();
+        return () =>
+        {
+            cancelled = true;
+        };
+    }, [debouncedSearch, filters.priority, filters.assignee, refreshKey]);
+
+    const updateFilters = (changes) =>
+    {
+        setFilters((prev) => ({ ...prev, ...changes }));
+    };
+
+    const clearFilters = () =>
+    {
+        setFilters(EMPTY_FILTERS);
+    };
+
+    const refreshTasks = () =>
+    {
+        setRefreshKey((key) => key + 1);
+    };
 
     const addTask = async (fields) =>
     {
@@ -66,7 +136,14 @@ function App()
         try
         {
             const created = await createTask(fields);
-            setTasks((prev) => [...prev, created]);
+            if (hasActiveFilters)
+            {
+                refreshTasks();
+            }
+            else
+            {
+                setTasks((prev) => [...prev, created]);
+            }
             return true;
         }
         catch (err)
@@ -126,6 +203,10 @@ function App()
         try
         {
             await setTaskAssignees(taskId, memberIds);
+            if (filters.assignee)
+            {
+                refreshTasks();
+            }
         }
         catch (err)
         {
@@ -167,6 +248,10 @@ function App()
                     assignee_ids: t.assignee_ids.filter((id) => id !== memberId),
                 }))
             );
+            if (filters.assignee === memberId)
+            {
+                updateFilters({ assignee: '' });
+            }
         }
         catch (err)
         {
@@ -184,15 +269,29 @@ function App()
                 onRemoveMember={removeMember}
             />
             <NewTaskForm members={members} onAddTask={addTask} />
+            <FilterBar
+                filters={filters}
+                members={members}
+                hasActiveFilters={hasActiveFilters}
+                refreshing={refreshing}
+                matchCount={tasks.length}
+                onChange={updateFilters}
+                onClear={clearFilters}
+            />
             {loading ? (
                 <p>Loading your board...</p>
             ) : (
-                <Board
-                    tasks={tasks}
-                    members={members}
-                    onMoveTask={moveTask}
-                    onChangeAssignees={changeAssignees}
-                />
+                <>
+                    {hasActiveFilters && !refreshing && tasks.length === 0 && (
+                        <p>No tasks match your filters.</p>
+                    )}
+                    <Board
+                        tasks={tasks}
+                        members={members}
+                        onMoveTask={moveTask}
+                        onChangeAssignees={changeAssignees}
+                    />
+                </>
             )}
         </div>
     );

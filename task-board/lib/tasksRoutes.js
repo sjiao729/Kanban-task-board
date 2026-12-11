@@ -6,6 +6,73 @@ const STATUSES = ['todo', 'in_progress', 'in_review', 'done'];
 const PRIORITIES = ['low', 'normal', 'high'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TASK_SELECT = '*, task_assignees(member_id)';
+const MAX_SEARCH_LENGTH = 100;
+
+function parseTaskFilters(searchParams)
+{
+    const filters = {};
+
+    const search = (searchParams.get('search') ?? '').trim();
+    if (search)
+    {
+        if (search.length > MAX_SEARCH_LENGTH)
+        {
+            throw new HttpError(
+                400,
+                `search must be ${MAX_SEARCH_LENGTH} characters or fewer`
+            );
+        }
+        filters.search = search;
+    }
+
+    const priority = searchParams.get('priority');
+    if (priority)
+    {
+        if (!PRIORITIES.includes(priority))
+        {
+            throw new HttpError(
+                400,
+                `priority must be one of: ${PRIORITIES.join(', ')}`
+            );
+        }
+        filters.priority = priority;
+    }
+
+    const assignee = searchParams.get('assignee');
+    if (assignee)
+    {
+        if (assignee !== 'unassigned' && !isUuid(assignee))
+        {
+            throw new HttpError(
+                400,
+                'assignee must be a member id or "unassigned"'
+            );
+        }
+        filters.assignee = assignee;
+    }
+
+    return filters;
+}
+
+function escapeLike(text)
+{
+    return text.replace(/[\\%_]/g, '\\$&');
+}
+
+async function findAssignedTaskIds(supabase, memberId)
+{
+    let query = supabase.from('task_assignees').select('task_id');
+    if (memberId)
+    {
+        query = query.eq('member_id', memberId);
+    }
+    const { data, error } = await query;
+    if (error)
+    {
+        throw error;
+    }
+    return [...new Set(data.map((row) => row.task_id))];
+}
 
 function shapeTask(row)
 {
@@ -111,10 +178,42 @@ function parseTaskFields(body, { partial })
 export async function listTasks(request)
 {
     const supabase = getUserClient(request);
-    const { data, error } = await supabase
+    const filters = parseTaskFilters(new URL(request.url).searchParams);
+
+    let query = supabase
         .from('tasks')
         .select(TASK_SELECT)
         .order('created_at', { ascending: true });
+
+    if (filters.search)
+    {
+        query = query.ilike('title', `%${escapeLike(filters.search)}%`);
+    }
+
+    if (filters.priority)
+    {
+        query = query.eq('priority', filters.priority);
+    }
+
+    if (filters.assignee === 'unassigned')
+    {
+        const assignedIds = await findAssignedTaskIds(supabase);
+        if (assignedIds.length > 0)
+        {
+            query = query.not('id', 'in', `(${assignedIds.join(',')})`);
+        }
+    }
+    else if (filters.assignee)
+    {
+        const taskIds = await findAssignedTaskIds(supabase, filters.assignee);
+        if (taskIds.length === 0)
+        {
+            return json([]);
+        }
+        query = query.in('id', taskIds);
+    }
+
+    const { data, error } = await query;
     if (error)
     {
         throw error;
